@@ -1,0 +1,4 @@
+runners:
+  bad-size:
+    backend: lambda
+    size: 16gb

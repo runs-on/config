@@ -5,7 +5,7 @@ runners:
     image: windows22-full-x64
 
   cheap-arm64:
-    cpu: [0.5, 1, 2]
+    cpu: [1, 2]
     family: ["t4g"]
   global-config-runner:
     cpu: 4
@@ -37,7 +37,7 @@ pools:
   m7a-stage:
     runner: m7a
     timezone: "Europe/Paris"
-    environment: production
+    env: production
     schedule:
       - name: default
         stopped: 1
@@ -54,16 +54,16 @@ pools:
   windows-stage:
     runner: windows22-full-x64
     timezone: "Europe/Paris"
-    environment: dev
+    env: dev
     schedule:
       - name: default
         stopped: 1
         hot: 0
-    
+
   cheap-and-fast:
     runner: cheap-and-fast
     timezone: "Europe/Paris"
-    environment: dev
+    env: dev
     schedule:
       - name: default
         stopped: 10
