@@ -155,6 +155,12 @@ for example `image=ubuntu26-full-x64`.
 
 ### Spot instance preferences
 
+Set `spot: only` to never fall back to on-demand: when EC2 has no Spot capacity,
+the job waits for it instead of launching on-demand. It uses the default
+`price-capacity-optimized` strategy, and the Spot circuit breaker and Spot
+interruption reruns no longer move it to on-demand. Warm-pool instances stay
+on-demand.
+
 Set `spot: capacity-optimized-prioritized` (or `spot: cop`) to prefer exact
 instance types in `family` order:
 
@@ -307,7 +313,7 @@ and keep it on your `PATH`. Add to `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/runs-on/cli
-    rev: v3.7.0
+    rev: v3.7.1
     hooks:
       - id: roc-lint
 ```
