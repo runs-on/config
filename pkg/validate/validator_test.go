@@ -346,6 +346,7 @@ func TestValidateReader_RunnerFieldsIndividually(t *testing.T) {
 		{"spot-cop", `spot: "cop"`, ""},
 		{"spot-capacity-optimized-prioritized", `spot: "capacity-optimized-prioritized"`, ""},
 		{"spot-never", `spot: "never"`, ""},
+		{"spot-only", `spot: "only"`, ""},
 		{"spot-unknown", `spot: "sometimes"`, "runners.test.spot"},
 		{"spot-int", "spot: 1", "runners.test.spot"},
 		{"spot-list", `spot: ["pco"]`, "runners.test.spot"},

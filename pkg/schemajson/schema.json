@@ -236,7 +236,7 @@
                     ]
                 },
                 "spot": {
-                    "description": "Spot instance configuration\nValues: \"false\", \"never\", \"true\", \"pco\", \"price-capacity-optimized\",\n        \"lp\", \"lowest-price\", \"co\", \"capacity-optimized\",\n        \"cop\", \"capacity-optimized-prioritized\"\nPrioritized Spot requires exact instance types in family, in preference order.",
+                    "description": "Spot instance configuration\nValues: \"false\", \"never\", \"true\", \"only\", \"pco\", \"price-capacity-optimized\",\n        \"lp\", \"lowest-price\", \"co\", \"capacity-optimized\",\n        \"cop\", \"capacity-optimized-prioritized\"\nPrioritized Spot requires exact instance types in family, in preference order.\n\"only\" never falls back to on-demand: the job waits for Spot capacity.",
                     "$ref": "#/$defs/SpotValue"
                 },
                 "ssh": {
@@ -288,6 +288,7 @@
                 "false",
                 "never",
                 "true",
+                "only",
                 "pco",
                 "price-capacity-optimized",
                 "lp",

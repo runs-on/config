@@ -72,10 +72,11 @@ package schema
 	private?: #BoolOrString
 
 	// Spot instance configuration
-	// Values: "false", "never", "true", "pco", "price-capacity-optimized",
+	// Values: "false", "never", "true", "only", "pco", "price-capacity-optimized",
 	//         "lp", "lowest-price", "co", "capacity-optimized",
 	//         "cop", "capacity-optimized-prioritized"
 	// Prioritized Spot requires exact instance types in family, in preference order.
+	// "only" never falls back to on-demand: the job waits for Spot capacity.
 	spot?: #SpotValue
 
 	// Instance family - can be string (e.g., "c7a+m7a") or array (e.g., ["c7a", "m7a"])
@@ -201,7 +202,7 @@ package schema
 
 // SpotValue defines valid spot instance configuration values
 // Note: Boolean values (false/true) are automatically normalized to strings ("false"/"true") during validation
-#SpotValue: "false" | "never" | "true" | "pco" | "price-capacity-optimized" | "lp" | "lowest-price" | "co" | "capacity-optimized" | "cop" | "capacity-optimized-prioritized"
+#SpotValue: "false" | "never" | "true" | "only" | "pco" | "price-capacity-optimized" | "lp" | "lowest-price" | "co" | "capacity-optimized" | "cop" | "capacity-optimized-prioritized"
 
 // Main schema entry point
 #Config: #RepoConfig
