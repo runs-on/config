@@ -1,0 +1,5 @@
+runners:
+  debug-runner:
+    cpu: 2
+    family: [c7a]
+    debug: true

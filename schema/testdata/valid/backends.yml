@@ -1,0 +1,22 @@
+runners:
+  ec2-explicit:
+    backend: ec2
+    family: [c8g, m8g]
+    cpu: [4, 8]
+    image: ubuntu26-full-arm64
+  python-micro:
+    backend: lambda
+    size: 2gb
+    image: python
+  macos-m4:
+    backend: byoc/m4-studio
+    platform: macos/arm64
+    cpu: 4
+    ram: 16
+    image: sequoia-xcode16
+  nitro-linux:
+    backend: byoc/nitro-arm64
+    platform: linux/arm64
+    cpu: 4
+    ram: 8
+    extras: [s3-cache]

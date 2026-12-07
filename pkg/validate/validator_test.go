@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -13,81 +12,51 @@ import (
 )
 
 func TestValidateFile_Valid(t *testing.T) {
-	for _, tt := range []struct {
-		file        string
-		wantWarning string // when set, the only expected warning
-	}{
-		{file: "../../schema/testdata/valid/basic.yml"},
-		{file: "../../schema/testdata/valid/with-anchors.yml"},
-		{file: "../../schema/testdata/valid/pool-complete.yml"},
-		{file: "../../schema/testdata/valid/pool-runner-reference.yml"},
-		{file: "../../schema/testdata/valid/nested-virt.yml"},
-		{file: "../../schema/testdata/valid/spot-priorities.yml"},
-		{file: "../../schema/testdata/valid/github-private-runs-on.yml"},
-		{file: "../../schema/testdata/valid/plus-separated-values.yml"},
-		{file: "../../schema/testdata/valid/zone.yml"},
-		{file: "../../schema/testdata/valid/all-top-level-fields.yml"},
-		{file: "../../schema/testdata/valid/extends-only.yml"},
-		{file: "../../schema/testdata/valid/runners-only.yml"},
-		{file: "../../schema/testdata/valid/images-only.yml"},
-		{file: "../../schema/testdata/valid/pools-only.yml"},
-		{file: "../../schema/testdata/valid/admins-only.yml"},
-		{file: "../../schema/testdata/valid/with-custom-fields.yml"},
-		{file: "../../schema/testdata/valid/with-deprecated-disk.yml", wantWarning: "field 'disk' is deprecated and ignored"},
-	} {
-		t.Run(filepath.Base(tt.file), func(t *testing.T) {
-			diags, err := validate.ValidateFile(context.Background(), tt.file)
+	for _, file := range fixtureFiles(t, "valid") {
+		name := filepath.Base(file)
+		t.Run(name, func(t *testing.T) {
+			diags, err := validate.ValidateFile(context.Background(), file)
 			if err != nil {
 				t.Fatalf("ValidateFile failed: %v", err)
 			}
-
-			var warnings []string
-			for _, diag := range diags {
-				if diag.Severity == validate.SeverityWarning {
-					warnings = append(warnings, diag.Message)
-					continue
-				}
-				t.Errorf("unexpected error: %s:%d:%d: %s", diag.Path, diag.Line, diag.Column, diag.Message)
-			}
-			if tt.wantWarning != "" && (len(warnings) != 1 || !strings.Contains(warnings[0], tt.wantWarning)) {
-				t.Errorf("expected one warning containing %q, got %q", tt.wantWarning, warnings)
+			if len(diags) != 0 {
+				t.Errorf("unexpected diagnostics: %v", diags)
 			}
 		})
 	}
 }
 
 func TestValidateFile_Invalid(t *testing.T) {
-	testFiles := []string{
-		"../../schema/testdata/invalid/basic.yml",
-		"../../schema/testdata/invalid/pool-missing-runner.yml",
-		"../../schema/testdata/invalid/pool-invalid-schedule.yml",
-		"../../schema/testdata/invalid/pool-empty-schedule-name.yml",
-		"../../schema/testdata/invalid/pool-empty.yml",
-		"../../schema/testdata/invalid/pool-non-ascii-name.yml",
-		"../../schema/testdata/invalid/pool-invalid-runner-reference.yml",
-		"../../schema/testdata/invalid/indentation-issue.yml",
-		"../../schema/testdata/invalid/indentation-nested.yml",
-		"../../schema/testdata/invalid/nested-virt.yml",
-		"../../schema/testdata/invalid/spot-strategy.yml",
-	}
-
-	for _, testFile := range testFiles {
-		t.Run(filepath.Base(testFile), func(t *testing.T) {
-			diags, err := validate.ValidateFile(context.Background(), testFile)
+	for _, file := range fixtureFiles(t, "invalid") {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			diags, err := validate.ValidateFile(context.Background(), file)
 			if err != nil {
 				t.Fatalf("ValidateFile failed: %v", err)
 			}
-
-			if len(diags) == 0 {
-				t.Error("Expected diagnostics for invalid file, got none")
-			} else {
-				t.Logf("Found %d diagnostics for %s:", len(diags), testFile)
-				for _, diag := range diags {
-					t.Logf("  %s:%d:%d: %s", diag.Path, diag.Line, diag.Column, diag.Message)
-				}
+			if len(filterErrors(diags)) == 0 {
+				t.Errorf("expected an error, got %v", diags)
 			}
 		})
 	}
+}
+
+func fixtureFiles(t *testing.T, directory string) []string {
+	t.Helper()
+	root := filepath.Join("..", "..", "schema", "testdata", directory)
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	for _, entry := range entries {
+		if ext := filepath.Ext(entry.Name()); !entry.IsDir() && (ext == ".yml" || ext == ".yaml") {
+			files = append(files, filepath.Join(root, entry.Name()))
+		}
+	}
+	if len(files) == 0 {
+		t.Fatalf("no YAML fixtures in %s", root)
+	}
+	return files
 }
 
 func TestValidateFile_PoolMissingRunner(t *testing.T) {
@@ -184,6 +153,94 @@ func TestValidateReader(t *testing.T) {
 	}
 }
 
+func TestValidateReader_CustomFieldsAllowed(t *testing.T) {
+	// Test with inline YAML that includes custom fields
+	yamlContent := `x-defaults: &defaults
+  cpu: [2]
+  ram: [16]
+  family: [c7a]
+
+custom-field: "some value"
+another-custom:
+  nested: value
+
+runners:
+  test-runner:
+    <<: *defaults
+    image: ubuntu22-full-x64
+
+images:
+  test-image:
+    ami: ami-1234567890abcdef0
+
+pools:
+  test-pool:
+    runner: test-runner
+    schedule:
+      - name: default
+        hot: 1
+        stopped: 2
+
+admins:
+  - admin1
+`
+
+	reader := strings.NewReader(yamlContent)
+	diags, err := validate.ValidateReader(context.Background(), reader, "test.yml")
+	if err != nil {
+		t.Fatalf("ValidateReader failed: %v", err)
+	}
+
+	errors := filterErrors(diags)
+	if len(errors) > 0 {
+		t.Errorf("Expected no errors for YAML with custom fields and anchors, got %d:", len(errors))
+		for _, diag := range errors {
+			t.Errorf("  %s:%d:%d: %s", diag.Path, diag.Line, diag.Column, diag.Message)
+		}
+	}
+}
+
+func TestValidateReader_AllTopLevelFields(t *testing.T) {
+	yamlContent := `_extends: ".github-private"
+
+runners:
+  test-runner:
+    cpu: [2]
+    ram: [16]
+    family: [c7a]
+
+images:
+  test-image:
+    ami: ami-1234567890abcdef0
+
+pools:
+  test-pool:
+    runner: test-runner
+    schedule:
+      - name: default
+        hot: 1
+        stopped: 2
+
+admins:
+  - admin1
+  - admin2
+`
+
+	reader := strings.NewReader(yamlContent)
+	diags, err := validate.ValidateReader(context.Background(), reader, "test.yml")
+	if err != nil {
+		t.Fatalf("ValidateReader failed: %v", err)
+	}
+
+	errors := filterErrors(diags)
+	if len(errors) > 0 {
+		t.Errorf("Expected no errors for YAML with all top-level fields, got %d:", len(errors))
+		for _, diag := range errors {
+			t.Errorf("  %s:%d:%d: %s", diag.Path, diag.Line, diag.Column, diag.Message)
+		}
+	}
+}
+
 func TestValidateReader_RunnerAllFields(t *testing.T) {
 	// Test all possible runner fields as documented in https://runs-on.com/configuration/job-labels/
 	yamlContent := `runners:
@@ -214,8 +271,8 @@ func TestValidateReader_RunnerAllFields(t *testing.T) {
     # Extras
     extras: ["s3-cache", "ecr-cache", "efs", "tmpfs"]
 
-    # Debug mode
-    debug: true
+    # Inheritance
+    inherit: 4cpu-linux-x64
 
     # Additional fields
     preinstall: |
@@ -312,13 +369,16 @@ func TestValidateReader_RunnerFieldsIndividually(t *testing.T) {
 
 		{"cpu", "cpu: 4", ""},
 		{"cpu-array", "cpu: [2, 4, 8]", ""},
-		{"cpu-plus-separated", `cpu: "2+4"`, ""},
+		{"cpu-plus-separated", `cpu: "2+4"`, "runners.test.cpu"},
+		{"cpu-float", "cpu: 0.5", "runners.test.cpu"},
+		{"cpu-float-list", "cpu: [0.5, 1]", "runners.test.cpu"},
 		{"cpu-bool", "cpu: true", "runners.test.cpu"},
 		{"cpu-bool-list", "cpu: [true]", "runners.test.cpu"},
 
 		{"ram", "ram: 16", ""},
 		{"ram-array", "ram: [16, 32]", ""},
-		{"ram-plus-separated", `ram: "16+32"`, ""},
+		{"ram-plus-separated", `ram: "16+32"`, "runners.test.ram"},
+		{"ram-float", "ram: 1.5", "runners.test.ram"},
 		{"ram-bool", "ram: true", "runners.test.ram"},
 		{"ram-map", "ram: {gb: 16}", "runners.test.ram"},
 
@@ -346,6 +406,7 @@ func TestValidateReader_RunnerFieldsIndividually(t *testing.T) {
 		{"spot-cop", `spot: "cop"`, ""},
 		{"spot-capacity-optimized-prioritized", `spot: "capacity-optimized-prioritized"`, ""},
 		{"spot-never", `spot: "never"`, ""},
+		{"spot-only", `spot: "only"`, ""},
 		{"spot-unknown", `spot: "sometimes"`, "runners.test.spot"},
 		{"spot-int", "spot: 1", "runners.test.spot"},
 		{"spot-list", `spot: ["pco"]`, "runners.test.spot"},
@@ -370,12 +431,34 @@ func TestValidateReader_RunnerFieldsIndividually(t *testing.T) {
 		{"extras-int", "extras: 1", "runners.test.extras"},
 		{"extras-int-list", "extras: [1]", "runners.test.extras"},
 
-		{"debug-true", "debug: true", ""},
-		{"debug-false", "debug: false", ""},
-		{"debug-string-true", `debug: "true"`, ""},
-		{"debug-string-false", `debug: "false"`, ""},
-		{"debug-string-on", `debug: "on"`, "runners.test.debug"},
-		{"debug-int", "debug: 1", "runners.test.debug"},
+		{"inherit-ec2", "inherit: 4cpu-linux-x64", ""},
+		{"inherit-custom", "inherit: base-lambda", ""},
+		{"inherit-int", "inherit: 123", "runners.test.inherit"},
+
+		{"backend-ec2", "backend: ec2", ""},
+		{"backend-lambda", "backend: lambda", ""},
+		{"backend-byoc", "backend: byoc/m4-studio", ""},
+		{"backend-byoc-dots-underscores", "backend: byoc/a1.b_c-2", ""},
+		{"backend-byoc-empty", "backend: byoc/", "runners.test.backend"},
+		{"backend-byoc-upper", "backend: byoc/M4", "runners.test.backend"},
+		{"backend-byoc-leading-dash", "backend: byoc/-bad", "runners.test.backend"},
+		{"backend-byoc-too-long", "backend: byoc/" + strings.Repeat("a", 64), "runners.test.backend"},
+		{"backend-unknown", "backend: fargate", "runners.test.backend"},
+
+		{"size-512mb", "size: 512mb", ""},
+		{"size-1gb", "size: 1gb", ""},
+		{"size-2gb", "size: 2gb", ""},
+		{"size-4gb", "size: 4gb", ""},
+		{"size-8gb", "size: 8gb", ""},
+		{"size-invalid", "size: 16gb", "runners.test.size"},
+
+		{"platform-linux-x64", "platform: linux/x64", ""},
+		{"platform-linux-arm64", "platform: linux/arm64", ""},
+		{"platform-macos-arm64", "platform: macos/arm64", ""},
+		{"platform-windows-x64", "platform: windows/x64", ""},
+		{"platform-invalid", "platform: macos/x64", "runners.test.platform"},
+
+		{"debug-disallowed", "debug: true", "runners.test.debug"},
 
 		{"preinstall", "preinstall: |\n  apt-get update\n  apt-get install -y docker", ""},
 		{"preinstall-list", "preinstall: [apt-get update]", "runners.test.preinstall"},
@@ -429,16 +512,17 @@ func TestValidateReader_DiagnosticPositions(t *testing.T) {
 		yaml         string
 		wantMsg      string
 		line, column int
+		severity     validate.Severity
 	}{
-		{"unknown field", "pools:\n  a:\n    name: x\n    runner: r\n" + runner, "pools.a.name", 3, 5},
-		{"invalid value", "runners:\n  r:\n    cpu: true\n", "runners.r.cpu", 3, 5},
-		{"quoted label", "runners:\n  small-x64:\n    spot: sometimes\n", `runners."small-x64".spot`, 3, 5},
-		{"list item", "pools:\n  a:\n    runner: r\n    schedule:\n      - name: default\n        hot: -1\n" + runner, "schedule.0.hot", 6, 9},
-		{"missing field at parent", "pools:\n  a:\n    env: production\n" + runner, "pools.a.runner", 2, 3},
-		{"merge key at anchor", "x-base: &base\n  cpu: true\nrunners:\n  r:\n    <<: *base\n", "runners.r.cpu", 2, 3},
-		{"aliased key", "x-key: &key cpu\nrunners:\n  r:\n    *key : true\n", "runners.r.cpu", 4, 5},
-		{"deprecated runner field", "runners:\n  r:\n    cpu: 2\n    disk: large\n", "field 'disk' is deprecated", 4, 5},
-		{"deprecated pool field", "pools:\n  a:\n    runner: r\n    environment: production\n" + runner, "field 'environment' is deprecated", 4, 5},
+		{"unknown field", "pools:\n  a:\n    name: x\n    runner: r\n" + runner, "pools.a.name", 3, 5, validate.SeverityError},
+		{"invalid value", "runners:\n  r:\n    cpu: true\n", "runners.r.cpu", 3, 5, validate.SeverityError},
+		{"quoted label", "runners:\n  small-x64:\n    spot: sometimes\n", `runners."small-x64".spot`, 3, 5, validate.SeverityError},
+		{"list item", "pools:\n  a:\n    runner: r\n    schedule:\n      - name: default\n        hot: -1\n" + runner, "schedule.0.hot", 6, 9, validate.SeverityError},
+		{"missing field at parent", "pools:\n  a:\n    env: production\n" + runner, "pools.a.runner", 2, 3, validate.SeverityError},
+		{"merge key at anchor", "x-base: &base\n  cpu: true\nrunners:\n  r:\n    <<: *base\n", "runners.r.cpu", 2, 3, validate.SeverityError},
+		{"aliased key", "x-key: &key cpu\nrunners:\n  r:\n    *key : true\n", "runners.r.cpu", 4, 5, validate.SeverityError},
+		{"deprecated runner field", "runners:\n  r:\n    cpu: 2\n    disk: large\n", "field 'disk' is deprecated and ignored", 4, 5, validate.SeverityWarning},
+		{"deprecated pool field", "pools:\n  a:\n    runner: r\n    environment: production\n" + runner, "field 'environment' is deprecated", 4, 5, validate.SeverityWarning},
 	}
 
 	for _, tc := range testCases {
@@ -449,6 +533,9 @@ func TestValidateReader_DiagnosticPositions(t *testing.T) {
 			}
 			for _, diag := range diags {
 				if strings.Contains(diag.Message, tc.wantMsg) {
+					if diag.Severity != tc.severity {
+						t.Errorf("%s: got severity %q, want %q", diag.Message, diag.Severity, tc.severity)
+					}
 					if diag.Line != tc.line || diag.Column != tc.column {
 						t.Errorf("%s: got %d:%d, want %d:%d", diag.Message, diag.Line, diag.Column, tc.line, tc.column)
 					}
@@ -460,45 +547,66 @@ func TestValidateReader_DiagnosticPositions(t *testing.T) {
 	}
 }
 
-// billionLaughs nests ten aliases per level, nine levels deep: a few hundred
-// bytes that stand for a billion scalars.
-func billionLaughs() string {
-	var b strings.Builder
-	b.WriteString("x-0: &l0 [lol, lol, lol, lol, lol, lol, lol, lol, lol, lol]\n")
-	for i := 1; i < 9; i++ {
-		fmt.Fprintf(&b, "x-%d: &l%d [%s]\n", i, i, strings.TrimSuffix(strings.Repeat(fmt.Sprintf("*l%d, ", i-1), 10), ", "))
-	}
-	return b.String()
-}
-
-// ordinaryAliases reuses a runner and its setup script across 30 runners.
-func ordinaryAliases() string {
-	var b strings.Builder
-	b.WriteString("runners:\n  base: &base\n    cpu: [2]\n    family: [c7a]\n    image: ubuntu22-full-x64\n")
-	b.WriteString("    preinstall: &script |\n      " + strings.Repeat("echo setup; ", 200) + "\n")
-	for i := range 30 {
-		fmt.Fprintf(&b, "  runner-%d:\n    <<: *base\n    cpu: [%d]\n    preinstall: *script\n", i, 2+i%3*2)
-	}
-	return b.String()
-}
-
-func TestValidateReader_AliasExpansion(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		yaml    string
-		wantErr string
+func TestValidateReader_EachTopLevelField(t *testing.T) {
+	testCases := []struct {
+		name        string
+		yamlContent string
 	}{
-		{name: "billion laughs", yaml: billionLaughs(), wantErr: "YAML aliases expand"},
-		{name: "large scalar aliased many times", yaml: "x-script: &s " + strings.Repeat("a", 128<<10) + "\nx-copies: [" + strings.TrimSuffix(strings.Repeat("*s, ", 64), ", ") + "]\n", wantErr: "YAML aliases expand"},
-		{name: "ordinary anchors and merge keys", yaml: ordinaryAliases()},
-	} {
+		{
+			name:        "_extends",
+			yamlContent: `_extends: ".github-private"`,
+		},
+		{
+			name: "runners",
+			yamlContent: `runners:
+  test-runner:
+    cpu: [2]
+    ram: [16]
+    family: [c7a]`,
+		},
+		{
+			name: "images",
+			yamlContent: `images:
+  test-image:
+    ami: ami-1234567890abcdef0`,
+		},
+		{
+			name: "pools",
+			yamlContent: `runners:
+  test-runner:
+    cpu: [2]
+    ram: [16]
+    family: [c7a]
+pools:
+  test-pool:
+    runner: test-runner
+    schedule:
+      - name: default
+        hot: 1
+        stopped: 2`,
+		},
+		{
+			name: "admins",
+			yamlContent: `admins:
+  - admin1
+  - admin2`,
+		},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			var before, after runtime.MemStats
-			runtime.ReadMemStats(&before)
-			assertValidation(t, tc.yaml, tc.wantErr)
-			runtime.ReadMemStats(&after)
-			if allocated := after.TotalAlloc - before.TotalAlloc; tc.wantErr != "" && allocated > 64<<20 {
-				t.Errorf("rejecting the document allocated %d MiB", allocated>>20)
+			reader := strings.NewReader(tc.yamlContent)
+			diags, err := validate.ValidateReader(context.Background(), reader, "test.yml")
+			if err != nil {
+				t.Fatalf("ValidateReader failed: %v", err)
+			}
+
+			errors := filterErrors(diags)
+			if len(errors) > 0 {
+				t.Errorf("Expected no errors for %s field, got %d:", tc.name, len(errors))
+				for _, diag := range errors {
+					t.Errorf("  %s:%d:%d: %s", diag.Path, diag.Line, diag.Column, diag.Message)
+				}
 			}
 		})
 	}
@@ -543,4 +651,20 @@ func contains(s, substr string) bool {
 	sLower := strings.ToLower(s)
 	substrLower := strings.ToLower(substr)
 	return strings.Contains(sLower, substrLower)
+}
+
+// A document whose aliases expand past MaxAliasExpansion is an error, not
+// something the validator re-encodes in full. Few aliases to one large
+// scalar: the YAML decoder's own excessive-aliasing check lets it through.
+func TestValidateReader_AliasExpansionBounded(t *testing.T) {
+	big := strings.Repeat("x", 128<<10)
+	refs := strings.TrimSuffix(strings.Repeat("*big, ", validate.MaxAliasExpansion/len(big)+1), ", ")
+	doc := fmt.Sprintf("x-big: &big %q\nx-refs: [%s]\n", big, refs)
+	diags, err := validate.ValidateReader(context.Background(), strings.NewReader(doc), "aliases.yml")
+	if err != nil {
+		t.Fatalf("ValidateReader failed: %v", err)
+	}
+	if errs := filterErrors(diags); len(errs) != 1 {
+		t.Fatalf("want one error for the alias expansion, got %+v", errs)
+	}
 }

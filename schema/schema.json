@@ -1,6 +1,21 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$defs": {
+        "BackendValue": {
+            "description": "BackendValue defines valid runner compute backends",
+            "anyOf": [
+                {
+                    "const": "ec2"
+                },
+                {
+                    "const": "lambda"
+                },
+                {
+                    "type": "string",
+                    "pattern": "^byoc/[a-z0-9][a-z0-9._-]{0,62}$"
+                }
+            ]
+        },
         "BoolOrString": {
             "description": "BoolOrString can be a bool or string \"true\"/\"false\"",
             "anyOf": [
@@ -62,26 +77,26 @@
             }
         },
         "IntArray": {
-            "description": "IntArray can be a single int/float, string representation, or array\nString values can use \"+\" separator (e.g., \"2+4\" is equivalent to [2, 4])\nFloat values are allowed (e.g., 0.5 for half a CPU core)",
+            "description": "IntArray can be a single int or an array of ints (e.g., 2 or [2, 4])",
             "anyOf": [
                 {
-                    "type": "number"
-                },
-                {
-                    "type": "string"
+                    "type": "integer"
                 },
                 {
                     "type": "array",
                     "items": {
-                        "type": "number"
-                    }
-                },
-                {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
+                        "type": "integer"
                     }
                 }
+            ]
+        },
+        "PlatformValue": {
+            "description": "PlatformValue defines valid BYOC guest platforms",
+            "enum": [
+                "linux/x64",
+                "linux/arm64",
+                "macos/arm64",
+                "windows/x64"
             ]
         },
         "PoolSchedule": {
@@ -176,24 +191,24 @@
             "description": "RunnerSpec defines a runner configuration",
             "additionalProperties": false,
             "properties": {
-                "cpu": {
-                    "description": "CPU count(s) - can be single int/float, string (e.g., \"2+4\"), or array",
-                    "$ref": "#/$defs/IntArray"
+                "backend": {
+                    "description": "Compute backend (\"ec2\" by default when omitted, \"lambda\", or \"byoc/<group>\")",
+                    "$ref": "#/$defs/BackendValue"
                 },
-                "debug": {
-                    "description": "Debug mode (bool or string \"true\"/\"false\")",
-                    "$ref": "#/$defs/BoolOrString"
+                "cpu": {
+                    "description": "CPU count(s) - single int or array of ints (e.g., 2 or [2, 4])",
+                    "$ref": "#/$defs/IntArray"
                 },
                 "disk": {
                     "type": "string",
                     "description": "Disk size (DEPRECATED and ignored: use volume instead)"
                 },
                 "extras": {
-                    "description": "Extra features (e.g., \"s3-cache\", \"efs\") - can be string (e.g., \"s3-cache+tmpfs\") or array",
+                    "description": "Extra features - single string or array of strings (e.g., \"s3-cache\" or [\"s3-cache\", \"tmpfs\"])",
                     "$ref": "#/$defs/StringArray"
                 },
                 "family": {
-                    "description": "Instance family - can be string (e.g., \"c7a+m7a\") or array (e.g., [\"c7a\", \"m7a\"])",
+                    "description": "Instance family - single string or array of strings (e.g., \"c7a\" or [\"c7a\", \"m7a\"])",
                     "$ref": "#/$defs/StringArray"
                 },
                 "id": {
@@ -204,9 +219,17 @@
                     "type": "string",
                     "description": "Image reference"
                 },
+                "inherit": {
+                    "type": "string",
+                    "description": "Built-in or repository runner name to inherit settings from"
+                },
                 "nested-virt": {
                     "description": "Nested virtualization configuration (bool or string \"true\"/\"false\")",
                     "$ref": "#/$defs/BoolOrString"
+                },
+                "platform": {
+                    "description": "Guest platform for BYOC runners",
+                    "$ref": "#/$defs/PlatformValue"
                 },
                 "preinstall": {
                     "type": "string",
@@ -221,11 +244,11 @@
                     "$ref": "#/$defs/BoolOrString"
                 },
                 "ram": {
-                    "description": "RAM in GB - can be single int, string (e.g., \"16+32\"), or array",
+                    "description": "RAM in GB - single int or array of ints (e.g., 16 or [16, 32])",
                     "$ref": "#/$defs/IntArray"
                 },
                 "retry": {
-                    "description": "Retry configuration - can be string (e.g., \"always+on-failure\") or array",
+                    "description": "Retry configuration - boolean, single string, or array of strings (e.g., false or [\"always\", \"on-failure\"])",
                     "anyOf": [
                         {
                             "$ref": "#/$defs/StringArray"
@@ -235,8 +258,12 @@
                         }
                     ]
                 },
+                "size": {
+                    "description": "Memory size for Lambda MicroVM runners (\"2gb\" by default when backend is \"lambda\")",
+                    "$ref": "#/$defs/SizeValue"
+                },
                 "spot": {
-                    "description": "Spot instance configuration\nValues: \"false\", \"never\", \"true\", \"pco\", \"price-capacity-optimized\",\n        \"lp\", \"lowest-price\", \"co\", \"capacity-optimized\",\n        \"cop\", \"capacity-optimized-prioritized\"\nPrioritized Spot requires exact instance types in family, in preference order.",
+                    "description": "Spot instance configuration\nValues: \"false\", \"never\", \"true\", \"only\", \"pco\", \"price-capacity-optimized\",\n        \"lp\", \"lowest-price\", \"co\", \"capacity-optimized\",\n        \"cop\", \"capacity-optimized-prioritized\"\nPrioritized Spot requires exact instance types in family, in preference order.\n\"only\" never falls back to on-demand: the job waits for Spot capacity.",
                     "$ref": "#/$defs/SpotValue"
                 },
                 "ssh": {
@@ -256,7 +283,7 @@
                     "description": "Volume specification: format: size:type:throughput:iops\ne.g., \"80gb:gp3:125mibps:3000iops\""
                 },
                 "zone": {
-                    "description": "Availability zones the runner launches in, by name (e.g., \"eu-west-1a\")\nor zone ID (e.g., \"euw1-az1\"): one string, \"+\"-separated, or an array",
+                    "description": "Availability zones the runner launches in, by name (e.g., \"eu-west-1a\")\nor zone ID (e.g., \"euw1-az1\"): single string or array of strings",
                     "$ref": "#/$defs/StringArray"
                 }
             }
@@ -282,12 +309,23 @@
                 }
             }
         },
+        "SizeValue": {
+            "description": "SizeValue defines valid Lambda MicroVM memory sizes",
+            "enum": [
+                "512mb",
+                "1gb",
+                "2gb",
+                "4gb",
+                "8gb"
+            ]
+        },
         "SpotValue": {
             "description": "SpotValue defines valid spot instance configuration values\nNote: Boolean values (false/true) are automatically normalized to strings (\"false\"/\"true\") during validation",
             "enum": [
                 "false",
                 "never",
                 "true",
+                "only",
                 "pco",
                 "price-capacity-optimized",
                 "lp",
@@ -299,7 +337,7 @@
             ]
         },
         "StringArray": {
-            "description": "StringArray can be a single string or array of strings\nString values can use \"+\" separator (e.g., \"s3-cache+tmpfs\" is equivalent to [\"s3-cache\", \"tmpfs\"])",
+            "description": "StringArray can be a single string or an array of strings (e.g., \"c7a\" or [\"c7a\", \"m7a\"])",
             "anyOf": [
                 {
                     "type": "string"

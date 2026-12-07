@@ -7,3 +7,7 @@ runners:
     family: c8a.large+c8i.large
     image: ubuntu24-full-x64
     spot: cop
+  spot-only:
+    family: c8a.large+c8i.large
+    image: ubuntu24-full-x64
+    spot: only
