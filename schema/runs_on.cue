@@ -39,11 +39,23 @@ package schema
 	// Optional unique identifier for the runner
 	id?: string
 
-	// CPU count(s) - can be single int/float, string (e.g., "2+4"), or array
+	// Compute backend ("ec2" by default when omitted, "lambda", or "byoc/<group>")
+	backend?: #BackendValue
+
+	// Built-in or repository runner name to inherit settings from
+	inherit?: string
+
+	// CPU count(s) - single int or array of ints (e.g., 2 or [2, 4])
 	cpu?: #IntArray
 
-	// RAM in GB - can be single int, string (e.g., "16+32"), or array
+	// RAM in GB - single int or array of ints (e.g., 16 or [16, 32])
 	ram?: #IntArray
+
+	// Memory size for Lambda MicroVM runners ("2gb" by default when backend is "lambda")
+	size?: #SizeValue
+
+	// Guest platform for BYOC runners
+	platform?: #PlatformValue
 
 	// Disk size (DEPRECATED and ignored: use volume instead)
 	disk?: string
@@ -56,10 +68,10 @@ package schema
 	// e.g., "20gb" or "go-cache:20gb:gp3:750mibps:6000iops:lazy-init"
 	sticky?: string
 
-	// Retry configuration - can be string (e.g., "always+on-failure") or array
+	// Retry configuration - boolean, single string, or array of strings (e.g., false or ["always", "on-failure"])
 	retry?: #StringArray | bool
 
-	// Extra features (e.g., "s3-cache", "efs") - can be string (e.g., "s3-cache+tmpfs") or array
+	// Extra features - single string or array of strings (e.g., "s3-cache" or ["s3-cache", "tmpfs"])
 	extras?: #StringArray
 
 	// SSH access configuration (bool or string "true"/"false")
@@ -79,7 +91,7 @@ package schema
 	// "only" never falls back to on-demand: the job waits for Spot capacity.
 	spot?: #SpotValue
 
-	// Instance family - can be string (e.g., "c7a+m7a") or array (e.g., ["c7a", "m7a"])
+	// Instance family - single string or array of strings (e.g., "c7a" or ["c7a", "m7a"])
 	family?: #StringArray
 
 	// Image reference
@@ -95,11 +107,8 @@ package schema
 	tags?: #StringArray
 
 	// Availability zones the runner launches in, by name (e.g., "eu-west-1a")
-	// or zone ID (e.g., "euw1-az1"): one string, "+"-separated, or an array
+	// or zone ID (e.g., "euw1-az1"): single string or array of strings
 	zone?: #StringArray
-
-	// Debug mode (bool or string "true"/"false")
-	debug?: #BoolOrString
 }
 
 // ImageSpec defines an image configuration
@@ -188,13 +197,10 @@ package schema
 	time?: [...string]
 }
 
-// IntArray can be a single int/float, string representation, or array
-// String values can use "+" separator (e.g., "2+4" is equivalent to [2, 4])
-// Float values are allowed (e.g., 0.5 for half a CPU core)
-#IntArray: number | string | [...number] | [...string]
+// IntArray can be a single int or an array of ints (e.g., 2 or [2, 4])
+#IntArray: int | [...int]
 
-// StringArray can be a single string or array of strings
-// String values can use "+" separator (e.g., "s3-cache+tmpfs" is equivalent to ["s3-cache", "tmpfs"])
+// StringArray can be a single string or an array of strings (e.g., "c7a" or ["c7a", "m7a"])
 #StringArray: string | [...string]
 
 // BoolOrString can be a bool or string "true"/"false"
@@ -203,6 +209,15 @@ package schema
 // SpotValue defines valid spot instance configuration values
 // Note: Boolean values (false/true) are automatically normalized to strings ("false"/"true") during validation
 #SpotValue: "false" | "never" | "true" | "only" | "pco" | "price-capacity-optimized" | "lp" | "lowest-price" | "co" | "capacity-optimized" | "cop" | "capacity-optimized-prioritized"
+
+// BackendValue defines valid runner compute backends
+#BackendValue: "ec2" | "lambda" | =~"^byoc/[a-z0-9][a-z0-9._-]{0,62}$"
+
+// SizeValue defines valid Lambda MicroVM memory sizes
+#SizeValue: "512mb" | "1gb" | "2gb" | "4gb" | "8gb"
+
+// PlatformValue defines valid BYOC guest platforms
+#PlatformValue: "linux/x64" | "linux/arm64" | "macos/arm64" | "windows/x64"
 
 // Main schema entry point
 #Config: #RepoConfig

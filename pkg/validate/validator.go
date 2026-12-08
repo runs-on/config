@@ -61,10 +61,10 @@ func ValidateReader(ctx context.Context, r io.Reader, sourceName string) ([]Diag
 	var yamlData any
 	err = yaml.Unmarshal(data, &doc)
 	if err == nil {
-		// Bound alias expansion before anything below copies it out
-		if expansionErr := CheckAliasExpansion(&doc); expansionErr != nil {
-			return []Diagnostic{{Path: sourceName, Message: expansionErr.Error(), Severity: SeverityError}}, nil
-		}
+		// Re-encoding below writes every alias out in full: bound it first.
+		err = CheckAliasExpansion(&doc)
+	}
+	if err == nil {
 		err = doc.Decode(&yamlData)
 	}
 	if err != nil {

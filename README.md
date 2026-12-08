@@ -105,9 +105,11 @@ Custom top-level attributes are also supported, for example for use with YAML an
 ```yaml
 runners:
   my-runner:
-    cpu: [2, 4]           # CPU count(s) - int, string, or array
-    ram: [16, 32]         # RAM in GB - int, string, or array
-    family: [c7a, m7a]    # Instance family
+    backend: ec2            # Optional: "ec2" (default), "lambda", or "byoc/<group>"
+    inherit: 4cpu-linux-x64 # Built-in or repository runner to inherit from
+    cpu: [2, 4]             # CPU count(s) - int or array of ints
+    ram: [16, 32]           # RAM in GB - int or array of ints
+    family: [c7a, m7a]      # Instance family
     image: ubuntu22-full-x64
     spot: "pco"           # Spot configuration
     ssh: false             # SSH access (bool or string)
@@ -120,6 +122,17 @@ runners:
     zone: eu-west-1a       # Availability zones (name or zone ID, e.g. euw1-az1)
     prerun: |              # Runs before each runner start / boot
       echo prepare-runner
+
+  python-micro:
+    backend: lambda
+    size: 2gb               # Lambda MicroVM memory: 512mb, 1gb, 2gb (default), 4gb, 8gb
+    image: python           # Optional MicroVM image name
+
+  macos-m4:
+    backend: byoc/m4-studio # BYOC host group (stack fleets only)
+    platform: macos/arm64   # Guest platform: linux/x64, linux/arm64, macos/arm64, windows/x64
+    cpu: 4
+    ram: 16
 ```
 
 The `image` field accepts built-in RunsOn image IDs. Ubuntu 26 is available on
@@ -158,8 +171,7 @@ for example `image=ubuntu26-full-x64`.
 Set `spot: only` to never fall back to on-demand: when EC2 has no Spot capacity,
 the job waits for it instead of launching on-demand. It uses the default
 `price-capacity-optimized` strategy, and the Spot circuit breaker and Spot
-interruption reruns no longer move it to on-demand. Warm-pool instances stay
-on-demand.
+interruption reruns do not move it to on-demand either.
 
 Set `spot: capacity-optimized-prioritized` (or `spot: cop`) to prefer exact
 instance types in `family` order:
@@ -257,10 +269,6 @@ runners:
     cpu: [4]
 ```
 
-Aliases may add at most 4 MiB to a file once expanded (each value reached
-through an alias counts its length plus 32 bytes). A file above that is
-rejected, as protection against "billion laughs" documents.
-
 ## Development
 
 ### Updating the Schema
@@ -313,7 +321,7 @@ and keep it on your `PATH`. Add to `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/runs-on/cli
-    rev: v3.7.1
+    rev: v4.0.0-rc.4
     hooks:
       - id: roc-lint
 ```

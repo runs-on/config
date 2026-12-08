@@ -3,7 +3,7 @@ _extends: ".github-private"
 runners:
   custom-runner:
     cpu: [2]
-    ram: "16"
+    ram: 16
     family: [c7a]
     image: ubuntu22-full-x64
     ssh: false
