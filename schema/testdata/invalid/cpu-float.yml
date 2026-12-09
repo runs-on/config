@@ -1,0 +1,4 @@
+runners:
+  fractional-cpu:
+    cpu: 0.5
+    family: [t4g]
