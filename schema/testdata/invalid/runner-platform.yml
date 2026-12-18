@@ -1,0 +1,6 @@
+runners:
+  bad-platform:
+    backend: byoc/m4-studio
+    platform: macos/x64
+    cpu: 4
+    ram: 16
